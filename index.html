@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="dark" />
+<meta name="description" content="Susu vs Yogi: a 3D browser fighting game. Two friends, one ring, best of three rounds." />
+<link rel="icon" href="data:," />
+<title>Susu vs Yogi — 3D Fighting Game</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin:0; padding:0; height:100%; overflow:hidden; background:#140f2e; }
+  body {
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif;
+    color:#fff; user-select:none; -webkit-user-select:none;
+    padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
+  }
+  #scene { position:fixed; inset:0; touch-action:none; }
+  #scene canvas { display:block; }
+
+  /* ---------- HUD ---------- */
+  #hud { position:fixed; top:0; left:0; right:0; z-index:5; pointer-events:none;
+         padding: calc(10px + env(safe-area-inset-top,0px)) 12px 0; }
+  #hudRow { display:flex; align-items:flex-start; gap:10px; max-width:1100px; margin:0 auto; }
+  .side { flex:1; min-width:0; }
+  .side.right { text-align:right; }
+  .fname { font-weight:900; font-style:italic; letter-spacing:.06em; font-size:clamp(15px,3.4vw,24px);
+           text-shadow:0 2px 0 rgba(0,0,0,.55), 0 0 14px rgba(0,0,0,.4); line-height:1; }
+  .fname .tag { font-size:.52em; font-style:normal; font-weight:700; letter-spacing:.14em; opacity:.85; vertical-align:.35em; }
+  .barOuter { margin-top:5px; height:clamp(14px,2.6vw,20px); background:rgba(8,6,24,.72);
+              border:2px solid rgba(255,255,255,.85); transform:skewX(-14deg);
+              box-shadow:0 3px 10px rgba(0,0,0,.5); overflow:hidden; }
+  .side.right .barOuter { transform:skewX(14deg); }
+  .barFill { height:100%; width:100%; background:linear-gradient(180deg,#b6ff5e,#37c837 55%,#1d8f2e);
+             transition:width .18s ease-out; }
+  .side.right .barFill { margin-left:auto; }
+  .barFill.low { background:linear-gradient(180deg,#ffd75e,#f59b23 55%,#c96a00); }
+  .barFill.crit { background:linear-gradient(180deg,#ff9a7a,#f0442e 55%,#b81f10); }
+  .meterOuter { margin-top:4px; height:7px; background:rgba(8,6,24,.7); border:1px solid rgba(255,255,255,.5);
+                transform:skewX(-14deg); overflow:hidden; width:72%; }
+  .side.right .meterOuter { transform:skewX(14deg); margin-left:auto; }
+  .meterFill { height:100%; width:0%; background:linear-gradient(90deg,#22d3ee,#818cf8,#e879f9); transition:width .15s; }
+  .side.right .meterFill { margin-left:auto; }
+  .meterFill.full { animation:meterPulse .5s infinite alternate; }
+  @keyframes meterPulse { from{filter:brightness(1)} to{filter:brightness(1.9)} }
+  .pips { margin-top:4px; display:flex; gap:5px; }
+  .side.right .pips { justify-content:flex-end; }
+  .pip { width:13px; height:13px; border-radius:50%; border:2px solid rgba(255,255,255,.85);
+         background:rgba(0,0,0,.45); }
+  .pip.won { background:#ffd23e; box-shadow:0 0 9px #ffd23e; }
+  #timerBox { flex:0 0 auto; text-align:center; background:rgba(8,6,24,.78);
+              border:2px solid rgba(255,255,255,.85); padding:2px 12px 4px;
+              transform:skewX(-8deg); box-shadow:0 3px 10px rgba(0,0,0,.5); }
+  #timer { font-size:clamp(22px,5vw,34px); font-weight:900; font-style:italic; line-height:1;
+           font-variant-numeric:tabular-nums; }
+  #roundLabel { font-size:10px; font-weight:800; letter-spacing:.22em; opacity:.85; }
+
+  #banner { position:fixed; left:0; right:0; top:34%; z-index:6; text-align:center; pointer-events:none;
+            font-size:clamp(44px,11vw,104px); font-weight:900; font-style:italic; letter-spacing:.02em;
+            color:#ffd23e; text-shadow:0 4px 0 #b81f10, 0 8px 26px rgba(0,0,0,.65);
+            opacity:0; transform:scale(.7); transition:opacity .15s, transform .15s; }
+  #banner.show { opacity:1; transform:scale(1); }
+  #bannerSub { position:fixed; left:0; right:0; top:calc(34% + clamp(58px,13vw,120px)); z-index:6;
+               text-align:center; pointer-events:none; font-weight:800; letter-spacing:.3em;
+               font-size:clamp(12px,2.6vw,18px); text-shadow:0 2px 8px #000; opacity:0; transition:opacity .15s; }
+  #bannerSub.show { opacity:1; }
+
+  #combo { position:fixed; top:22%; z-index:6; pointer-events:none; font-weight:900; font-style:italic;
+           font-size:clamp(24px,6vw,44px); color:#fff; text-shadow:0 3px 0 #7c3aed,0 6px 18px rgba(0,0,0,.6);
+           opacity:0; transition:opacity .12s; }
+  #combo small { display:block; font-size:.42em; letter-spacing:.3em; color:#ffd23e; }
+  #combo.left { left:16px; } #combo.right { right:16px; text-align:right; }
+  #combo.show { opacity:1; }
+
+  .floater { position:fixed; z-index:6; pointer-events:none; font-weight:900; font-style:italic;
+             font-size:22px; color:#fff; text-shadow:0 2px 0 rgba(0,0,0,.6),0 0 12px rgba(255,180,0,.8);
+             transform:translate(-50%,-50%); animation:floatUp .8s ease-out forwards; }
+  @keyframes floatUp { to { transform:translate(-50%,-190%); opacity:0; } }
+
+  /* ---------- Touch controls ---------- */
+  #controls { position:fixed; left:0; right:0; z-index:7; display:flex; justify-content:space-between;
+              align-items:flex-end; padding:0 12px;
+              bottom: calc(10px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px))); }
+  .cluster { display:flex; gap:10px; align-items:flex-end; }
+  .cluster.actions { display:grid; grid-template-columns:repeat(2,64px); gap:9px; }
+  .cbtn { width:60px; height:60px; border-radius:50%; border:2px solid rgba(255,255,255,.55);
+          background:rgba(16,12,40,.55); color:#fff; font-weight:900; font-size:11px; letter-spacing:.05em;
+          display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1px;
+          backdrop-filter:blur(3px); touch-action:none; cursor:pointer; padding:0; }
+  .cbtn .ic { font-size:19px; line-height:1; font-weight:900; }
+  .cbtn:active, .cbtn.held { background:rgba(255,210,62,.75); color:#221a00; border-color:#ffd23e; }
+  .cbtn.punch { border-color:rgba(255,120,90,.9); } .cbtn.kick { border-color:rgba(90,200,255,.9); }
+  .cbtn.special { border-color:rgba(232,121,249,.9); opacity:.55; }
+  .cbtn.special.ready { opacity:1; animation:meterPulse .45s infinite alternate;
+                        background:rgba(124,58,237,.65); }
+  #sysBtns { position:fixed; z-index:7; left:50%; transform:translateX(-50%); display:flex; gap:8px;
+             bottom: calc(12px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px))); }
+  .sysbtn { min-height:36px; padding:6px 14px; border-radius:18px; border:1px solid rgba(255,255,255,.45);
+            background:rgba(16,12,40,.55); color:#fff; font-weight:800; font-size:12px; letter-spacing:.08em;
+            cursor:pointer; backdrop-filter:blur(3px); }
+  #keyHints { position:fixed; z-index:5; left:50%; transform:translateX(-50%); pointer-events:none;
+              bottom: calc(56px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));
+              font-size:11.5px; font-weight:600; letter-spacing:.04em; color:rgba(255,255,255,.82);
+              text-shadow:0 1px 6px #000; white-space:nowrap; }
+  @media (max-width:640px){ #keyHints{ display:none; } .cluster.actions{grid-template-columns:repeat(2,60px);}
+    .cbtn{width:56px;height:56px;} #sysBtns{ bottom: calc(140px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px))); } }
+
+  /* ---------- Menu ---------- */
+  #menu { position:fixed; inset:0; z-index:10; display:flex; align-items:center; justify-content:center;
+          padding:14px; background:radial-gradient(ellipse at center, rgba(10,6,30,.18) 0%, rgba(10,6,30,.55) 100%); }
+  #menu.hidden { display:none; }
+  #panel { width:min(540px,100%); max-height:calc(100dvh - 28px); overflow-y:auto; text-align:center;
+           background:rgba(14,10,38,.82); border:2px solid rgba(255,210,62,.65); border-radius:18px;
+           padding:20px 20px 16px; backdrop-filter:blur(8px); box-shadow:0 18px 60px rgba(0,0,0,.6); }
+  #menuTitle { margin:0; font-size:clamp(34px,8.5vw,54px); font-weight:900; font-style:italic; line-height:1.02;
+               letter-spacing:.01em; text-shadow:0 3px 0 #b81f10, 0 8px 24px rgba(0,0,0,.6); }
+  #menuTitle .vs { color:#ffd23e; font-size:.62em; vertical-align:.18em; }
+  #menuSub { margin:7px 0 14px; font-size:14px; color:rgba(255,255,255,.88); font-weight:600; }
+  .pickLabel { font-size:11px; font-weight:900; letter-spacing:.26em; color:#ffd23e; margin:12px 0 7px; }
+  .pickRow { display:flex; gap:10px; }
+  .pick { flex:1; min-height:64px; border-radius:13px; border:2px solid rgba(255,255,255,.28);
+          background:rgba(255,255,255,.06); color:#fff; cursor:pointer; padding:9px 8px; text-align:center; }
+  .pick .pname { display:block; font-size:21px; font-weight:900; font-style:italic; letter-spacing:.04em; }
+  .pick .pdesc { display:block; font-size:11.5px; font-weight:600; color:rgba(255,255,255,.78); margin-top:2px; line-height:1.35; }
+  .pick.sel { border-color:#ffd23e; background:rgba(255,210,62,.16); box-shadow:0 0 16px rgba(255,210,62,.35); }
+  .pick.mode { min-height:48px; } .pick.mode .pname{ font-size:16px; }
+  #fightBtn { margin-top:16px; width:100%; min-height:58px; border:none; border-radius:14px; cursor:pointer;
+              font-size:26px; font-weight:900; font-style:italic; letter-spacing:.14em; color:#2a1400;
+              background:linear-gradient(180deg,#ffe066,#ffb020 55%,#f07d00);
+              box-shadow:0 6px 0 #9a4d00, 0 14px 30px rgba(0,0,0,.5); }
+  #fightBtn:disabled { opacity:.6; cursor:progress; }
+  #fightBtn:active { transform:translateY(4px); box-shadow:0 2px 0 #9a4d00; }
+  #howTo { margin:13px 0 2px; font-size:12px; line-height:1.65; color:rgba(255,255,255,.8); font-weight:600; }
+  #howTo b { color:#ffd23e; }
+  #errBox { position:fixed; z-index:50; left:12px; right:12px; top:12px; display:none;
+            background:#7f1d1d; color:#fff; padding:12px 14px; border-radius:10px; font-size:13px; }
+</style>
+</head>
+<body>
+<div id="scene" aria-label="3D fighting arena: Susu versus Yogi"></div>
+<div id="errBox" role="alert"></div>
+
+<div id="hud">
+  <div id="hudRow">
+    <div class="side left">
+      <div class="fname" id="nameL">SUSU <span class="tag" id="tagL">YOU</span></div>
+      <div class="barOuter"><div class="barFill" id="hpL"></div></div>
+      <div class="meterOuter"><div class="meterFill" id="meterL"></div></div>
+      <div class="pips" id="pipsL"><span class="pip"></span><span class="pip"></span></div>
+    </div>
+    <div id="timerBox"><div id="timer">60</div><div id="roundLabel">ROUND 1</div></div>
+    <div class="side right">
+      <div class="fname" id="nameR">YOGI <span class="tag" id="tagR">CPU</span></div>
+      <div class="barOuter"><div class="barFill" id="hpR"></div></div>
+      <div class="meterOuter"><div class="meterFill" id="meterR"></div></div>
+      <div class="pips" id="pipsR"><span class="pip"></span><span class="pip"></span></div>
+    </div>
+  </div>
+</div>
+
+<div id="banner"></div>
+<div id="bannerSub"></div>
+<div id="combo"></div>
+
+<div id="keyHints">Move <b>A / D</b> &nbsp; Jump <b>W</b> &nbsp; Block <b>S</b> &nbsp; Punch <b>J</b> &nbsp; Kick <b>K</b> &nbsp; Special <b>L</b></div>
+
+<div id="controls">
+  <div class="cluster">
+    <button class="cbtn" id="btnLeft" aria-label="Move left"><span class="ic">&#9664;</span>LEFT</button>
+    <button class="cbtn" id="btnRight" aria-label="Move right"><span class="ic">&#9654;</span>RIGHT</button>
+    <button class="cbtn" id="btnJump" aria-label="Jump"><span class="ic">&#9650;</span>JUMP</button>
+  </div>
+  <div class="cluster actions">
+    <button class="cbtn punch" id="btnPunch" aria-label="Punch"><span class="ic">&#9670;</span>PUNCH</button>
+    <button class="cbtn kick" id="btnKick" aria-label="Kick"><span class="ic">&#187;</span>KICK</button>
+    <button class="cbtn" id="btnBlock" aria-label="Block"><span class="ic">&#9635;</span>BLOCK</button>
+    <button class="cbtn special" id="btnSpecial" aria-label="Special move"><span class="ic">&#9733;</span>SPECIAL</button>
+  </div>
+</div>
+<div id="sysBtns">
+  <button class="sysbtn" id="pauseBtn">PAUSE</button>
+  <button class="sysbtn" id="soundBtn">SOUND ON</button>
+</div>
+
+<div id="menu">
+  <div id="panel">
+    <h1 id="menuTitle">SUSU <span class="vs">vs</span> YOGI</h1>
+    <p id="menuSub">Two friends. One ring. Best of three rounds.</p>
+
+    <div class="pickLabel">PLAY AS</div>
+    <div class="pickRow">
+      <button class="pick sel" id="pickSusu">
+        <span class="pname" style="color:#7dd3fc">SUSU</span>
+        <span class="pdesc">Navy linen shirt, neat beard, swept hair.<br>Fast feet, quick hands.</span>
+      </button>
+      <button class="pick" id="pickYogi">
+        <span class="pname" style="color:#fdba74">YOGI</span>
+        <span class="pdesc">Dark shirt, big grin, big build, bigger hits.<br>Slower, but every punch hurts.</span>
+      </button>
+    </div>
+
+    <div class="pickLabel">MODE</div>
+    <div class="pickRow" id="modeRow">
+      <button class="pick mode sel" id="modeCpu"><span class="pname">VS CPU</span></button>
+      <button class="pick mode" id="mode2p"><span class="pname">2 PLAYERS</span></button>
+      <button class="pick mode" id="modePractice"><span class="pname">PRACTICE</span></button>
+    </div>
+
+    <div class="pickRow" style="margin-top:10px;opacity:.5"><button class="pick mode" disabled title="Phase 2"><span class="pname">ONLINE</span><span class="pdesc">coming soon</span></button><button class="pick mode" disabled title="Phase 2"><span class="pname">FRIEND ROOM</span><span class="pdesc">coming soon</span></button><button class="pick mode" disabled title="Phase 2"><span class="pname">TV MODE</span><span class="pdesc">coming soon</span></button></div>
+    <button id="fightBtn" disabled>LOADING…</button>
+    <p id="howTo">
+      <b>Touch:</b> buttons on screen &nbsp; <b>Keys:</b> A/D move, W jump, S block, J punch, K kick, L special<br>
+      Fill the purple meter to unleash a <b>special blast</b>. First to win 2 rounds takes it.<br>
+      <span id="p2Hint" style="display:none">Player 2 (Yogi): arrow keys move / jump / block, <b>,</b> punch <b>.</b> kick <b>/</b> special</span>
+    </p>
+  </div>
+</div>
+
+<script type="module">
+  const btn = document.getElementById('fightBtn');
+  import('/src/main.js').then(() => {
+    btn.textContent = 'FIGHT!'; btn.disabled = false;
+  }).catch((err) => {
+    console.error(err);
+    btn.textContent = 'LOAD FAILED - RETRY'; btn.disabled = false;
+    btn.addEventListener('click', () => location.reload());
+  });
+</script>
+</body>
+</html>
