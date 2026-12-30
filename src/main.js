@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { makeFighterModel } from './characters.js';
 import { OUTFITS } from './outfits.js';
 import { createEnvironment } from './environment.js';
+import { createAnimator } from './animation.js';
+import { EMOTES, EmoteController, EmoteParticles } from './emotes.js';
 (function(){
 "use strict";
 var errBox = document.getElementById('errBox');
@@ -254,29 +256,36 @@ function nameSprite(name,colorCss){
   s.scale.set(1.55,0.39,1); return s;
 }
 
+var emoteFx=new EmoteParticles(scene,glowTex);
+/* Emotes belong to the fighter who won, and only once the match is over */
+function canEmote(f){ return G.phase==='matchEnd'&&victory.winner===f; }
+
 function buildFighter(cfg){
   var model=makeFighterModel(THREE,cfg);
   var tag=nameSprite(cfg.name,cfg.tagColor);
   tag.position.y=model.height+0.24; model.root.add(tag);
   scene.add(model.root);
-  return {
-    cfg:cfg, name:cfg.name, root:model.root, body:model.body, head:model.head,
-    armL:model.armL, armR:model.armR, legL:model.legL, legR:model.legR, tag:tag, mats:model.mats, face:model.face, post:model.post,
+  var fighter={
+    cfg:cfg, name:cfg.name, root:model.root, joints:model.joints, anim:createAnimator(model), tag:tag, mats:model.mats, face:model.face,
     x:0, y:0, vy:0, vx:0, facing:1, hp:cfg.hp, maxHp:cfg.hp, meter:0, wins:0,
     state:'idle', stateT:0, cooldownUntil:0, hitDone:false, spawned:false,
-    combo:0, comboT:0, flash:0, phase:rand(0,6), walkCycle:0, aiMove:0, aiBlock:false, aiNext:0
+    combo:0, comboT:0, flash:0, phase:rand(0,6), aiMove:0, aiBlock:false, aiNext:0
   };
+  fighter.emoteController=new EmoteController(fighter,emoteFx,cfg,canEmote);
+  return fighter;
 }
 
 var susu = buildFighter({
   id:'susu', name:'SUSU', width:1.0,
   shirt:OUTFITS.susu.shirt, pants:OUTFITS.susu.pants, shoe:OUTFITS.susu.shoe,
-  tagColor:'#7dd3fc', hp:100, speed:3.45, dmgMul:0.92, specialName:'GARDEN KING BLAST', blast:0x4ade80
+  tagColor:'#7dd3fc', hp:100, speed:3.45, dmgMul:0.92, specialName:'GARDEN KING BLAST', blast:0x4ade80,
+  emotes:['flying_kiss','laughing','flex'], defaultEmote:'flying_kiss'
 });
 var yogi = buildFighter({
   id:'yogi', name:'YOGI', width:1.42,
   shirt:OUTFITS.yogi.shirt, pants:OUTFITS.yogi.pants, shoe:OUTFITS.yogi.shoe,
-  tagColor:'#fdba74', hp:118, speed:2.7, dmgMul:1.18, specialName:'BELLY BLAST', blast:0xfb923c
+  tagColor:'#fdba74', hp:118, speed:2.7, dmgMul:1.18, specialName:'BELLY BLAST', blast:0xfb923c,
+  emotes:['flying_kiss','laughing','flex'], defaultEmote:'laughing'
 });
 
 /* ================= Game state ================= */
@@ -343,14 +352,14 @@ function applyDamage(att,def,base,heavy){
   if(blocking){
     sfx.block(); burst(hx,hy,0.45,0x93c5fd,12,2.2);
     floater(def.x,def.y+2.1,'BLOCK','#93c5fd');
-    def.vx=att.facing*1.4;
+    def.vx=att.facing*1.4; def.anim.impulse('block');
   } else {
     if(heavy) sfx.kick(); else sfx.punch();
     burst(hx,hy,0.45,heavy?0xffb020:0xffd23e,heavy?26:16,heavy?4.2:3.2);
     floater(def.x,def.y+2.15,'-'+dmg,heavy?'#ffb020':'#ffffff');
     def.vx=att.facing*(heavy?4.4:3.0);
     if(def.y>0.05) def.vy=Math.max(def.vy,2.2);
-    def.state='hit'; def.stateT=0; def.flash=1;
+    def.state='hit'; def.stateT=0; def.flash=1; def.anim.impulse(heavy?'heavy':'hit');
     att.combo++; att.comboT=1.3;
     if(att.combo>=2) showCombo(att);
     if(!reducedMotion) G.shake=Math.min(0.32,G.shake+(heavy?0.2:0.11));
@@ -395,7 +404,7 @@ function placeFighters(){
   G.left.x=-2.25; G.right.x=2.25;
   [G.left,G.right].forEach(function(f){
     f.y=0; f.vy=0; f.vx=0; f.state='idle'; f.stateT=0; f.combo=0; f.flash=0;
-    f.root.rotation.set(0,0,0); f.body.rotation.set(0,0,0); f.tag.visible=true;
+    f.anim.reset(); f.tag.visible=true;
   });
   G.left.facing=1; G.right.facing=-1;
 }
@@ -408,6 +417,7 @@ function startMatch(){
   susu.wins=0; yogi.wins=0; susu.meter=0; yogi.meter=0;
   G.round=1; G.introPlayed=false; G.paused=false; $('pauseBtn').textContent='PAUSE';
   $('menu').classList.add('hidden');
+  hideVictory();
   updateHudLabels();
   startRound();
 }
@@ -450,10 +460,63 @@ function endMatch(){
   $('menuSub').textContent='Final score: '+susu.name+' '+susu.wins+' — '+yogi.wins+' '+yogi.name+
     (G.mode==='cpu' ? (winner===G.player?'  ·  You take the bragging rights.':'  ·  Rematch?') : '  ·  Great fight, both of you.');
   $('fightBtn').textContent='REMATCH';
-  $('menu').classList.remove('hidden');
   hideBanner();
+  showVictory(winner);
   burst(winner.x,2.2,0.3,0xffd23e,50,5);
   burst(loser.x,1.6,0.3,0x93c5fd,24,3.5);
+}
+
+/* ================= Victory presentation ================= */
+var victory={winner:null, blend:0, t:0, shown:null};
+var emoteBtns={};
+function showVictory(winner){
+  victory.winner=winner; victory.t=0; victory.shown=null;
+  $('victoryTitle').textContent=winner.name+' WINS!';
+  $('victoryScore').textContent=susu.name+' '+susu.wins+' — '+yogi.wins+' '+yogi.name;
+  var row=$('emoteRow'); row.textContent=''; emoteBtns={};
+  winner.emoteController.emotes.forEach(function(id){
+    var def=EMOTES[id], b=document.createElement('button');
+    b.className='emoteBtn'; b.innerHTML='<kbd></kbd><span class="eic"></span><span class="enm"></span>';
+    b.children[0].textContent=def.key; b.children[1].textContent=def.icon; b.children[2].textContent=def.name;
+    b.addEventListener('click',function(){ b.blur(); playEmote(id); }); /* blur: Enter and Space stay on REMATCH */
+    row.appendChild(b); emoteBtns[id]=b;
+  });
+  document.body.classList.add('victory');
+  susu.tag.visible=yogi.tag.visible=false;
+  winner.emoteController.start(G.mode==='cpu'&&winner!==G.player); /* a winning CPU keeps showing off */
+}
+function hideVictory(){
+  document.body.classList.remove('victory');
+  susu.emoteController.stop(); yogi.emoteController.stop(); emoteFx.clear();
+  victory.winner=null; victory.blend=0;
+}
+function playEmote(id){
+  var w=victory.winner; if(!w) return;
+  w.emoteController.auto=false; /* the player has taken over */
+  if(w.emoteController.play(id)){ initAudio(); sfx.select(); }
+}
+function updateVictory(dt){
+  var w=victory.winner; if(!w) return;
+  victory.t+=dt;
+  w.emoteController.update(dt); emoteFx.update(dt);
+  var cur=w.emoteController.current, id=cur?cur.id:'';
+  if(id!==victory.shown){
+    victory.shown=id;
+    for(var k in emoteBtns){ emoteBtns[k].classList.toggle('active',k===id); emoteBtns[k].setAttribute('aria-pressed',k===id); }
+  }
+}
+$('rematchBtn').addEventListener('click',startMatch);
+$('menuBtn').addEventListener('click',function(){ sfx.select(); hideVictory(); $('menu').classList.remove('hidden'); });
+var camPos=new THREE.Vector3(), camLook=new THREE.Vector3(), vicPos=new THREE.Vector3(), vicLook=new THREE.Vector3();
+/* Eases from the fight camera to a slow orbit around the winner */
+function victoryCamera(aspect,dt){
+  var w=victory.winner; if(!w) return;
+  victory.blend=Math.min(1,victory.blend+dt/1.5);
+  var k=victory.blend, e=k*k*k*(k*(k*6-15)+10), tan=Math.tan(camera.fov*Math.PI/360);
+  var dist=Math.max(1.78/tan,1.02/(tan*aspect))-0.18*Math.sin(Math.min(1,victory.t/6)*Math.PI/2);
+  var ang=reducedMotion?0.12*w.facing:0.34*Math.sin(victory.t*0.32+0.3*w.facing);
+  vicPos.set(w.x+Math.sin(ang)*dist,1.5,Math.cos(ang)*dist); vicLook.set(w.x,0.8,0);
+  camPos.lerp(vicPos,e); camLook.lerp(vicLook,e);
 }
 
 /* ================= Input ================= */
@@ -477,6 +540,9 @@ window.addEventListener('keydown',function(e){
   keys[e.code]=true;
   if(G.phase==='menu'||G.phase==='matchEnd'){
     if(e.code==='Enter'||e.code==='Space') startMatch();
+    else if(victory.winner&&!e.ctrlKey&&!e.altKey&&!e.metaKey){
+      victory.winner.emoteController.emotes.forEach(function(id){ if(e.code==='Digit'+EMOTES[id].key) playEmote(id); });
+    }
     return;
   }
   if(e.code==='KeyP'||e.code==='Escape'){ togglePause(); return; }
@@ -623,7 +689,7 @@ function updateFighter(f,input,dt){
     else{
       if(f.state==='block') f.state='idle';
       moving=input.move;
-      if(moving!==0){ f.state='walk'; f.x+=moving*f.cfg.speed*dt; f.walkCycle+=dt*11; }
+      if(moving!==0){ f.state='walk'; f.x+=moving*f.cfg.speed*dt; }
       else if(f.state==='walk') f.state='idle';
     }
   }
@@ -638,124 +704,21 @@ function updateFighter(f,input,dt){
     if(f.y<=0){
       f.y=0; f.vy=0;
       if(f.state==='jump') f.state='idle';
-      if(f.state!=='ko') burst(f.x,0.06,0.25,0xcfd8ff,7,1.3);
+      if(f.state!=='ko') burst(f.x,0.06,0.25,0xbfa88a,9,1.2); /* once, on touchdown */
     }
   }
   f.x=clamp(f.x,-4.55,4.55);
-  poseFighter(f,dt,moving);
+  poseFighter(f,dt);
 }
 
-/* Right-arm poses for the win kiss, solved per build so the fingertips land on the lips and
-   the hand stays below the eyes. [shoulder x, y, z, elbow x, wrist x, wrist y] */
-var KISS={
-  susu:{lips:[-0.94,-0.57,-0.25,-2.29,0,2.7],   blow:[-1.12,-0.10,-0.04,-1.31,0.58,3.08]},
-  yogi:{lips:[-1.06,-0.70,0.55,-2.24,0.12,3.32], blow:[-1.03,-0.72,0.44,-1.33,0.55,3.86]}
-};
-
-function poseFighter(f,dt,moving){
-  var t=G.time+f.phase;
-  /* targets */
-  var bodyY=0.92, lean=0.06, crouch=0;
-  var shL={x:-0.85,z:0.28}, shR={x:-0.65,z:-0.28}, elL=-1.55, elR=-1.75;
-  var hipL={x:-0.28,z:0.06}, hipR={x:0.30,z:-0.06}, kneeL=0.38, kneeR=0.22;
-  var headX=0.05, headZ=0, sway=0, twist=0, wristR=null;
-
-  if(f.state==='idle'||f.state==='block'&&false){
-    var bt=t*4.2, sw=Math.sin(bt*0.5);
-    bodyY+=Math.sin(bt)*0.045-0.03;
-    shL.x+=Math.sin(bt)*0.14; shR.x+=Math.cos(bt)*0.14;
-    elL+=Math.max(0,Math.sin(bt))*-0.35; elR+=Math.max(0,Math.cos(bt))*-0.35;
-    shL.z+=sw*0.08; shR.z+=sw*0.08;
-    kneeL=0.5+Math.max(0,sw)*0.18; kneeR=0.4+Math.max(0,-sw)*0.18;
-    hipL.x=-0.34; hipR.x=0.36;
-    sway=sw*0.07; twist=sw*0.12; headZ=-sw*0.06; headX=0.05+Math.sin(bt)*0.04;
-  } else if(f.state==='walk'){
-    var s=Math.sin(f.walkCycle);
-    bodyY+=Math.abs(Math.cos(f.walkCycle))*0.05;
-    hipL.x=s*0.62; hipR.x=-s*0.62;
-    kneeL=Math.max(0.08,-s*0.7); kneeR=Math.max(0.08,s*0.7);
-    shL.x+=s*0.25; shR.x-=s*0.25; lean=0.14;
-  } else if(f.state==='block'){
-    crouch=0.10; lean=0.16;
-    shL={x:-1.05,z:0.05}; shR={x:-0.95,z:-0.05}; elL=-2.15; elR=-2.3; headX=0.22;
-    hipL.x=-0.4; hipR.x=0.42; kneeL=0.55; kneeR=0.4;
-  } else if(f.state==='punch'){
-    var p=Math.sin(Math.PI*clamp(f.stateT/ATTACKS.punch.dur,0,1));
-    shL={x:lerp(-0.85,-1.58,p),z:lerp(0.28,0.02,p)}; elL=lerp(-1.55,-0.04,p);
-    shR.x=-0.45; lean=0.06+0.24*p; crouch=0.03*p;
-    hipL.x=-0.28-0.25*p; hipR.x=0.30+0.3*p;
-  } else if(f.state==='kick'){
-    var k=Math.sin(Math.PI*clamp(f.stateT/ATTACKS.kick.dur,0,1));
-    hipL={x:lerp(-0.28,-1.52,k),z:0.06}; kneeL=lerp(0.38,0.05,k);
-    hipR.x=0.30+0.15*k; kneeR=0.3;
-    lean=0.06-0.34*k; shL.z=0.28+0.85*k; shR.z=-0.28-0.6*k;
-    shL.x=-0.5; shR.x=-0.4; bodyY+=0.05*k;
-  } else if(f.state==='special'){
-    var sp=Math.sin(Math.PI*clamp(f.stateT/0.55,0,1));
-    shL={x:lerp(-0.85,-1.5,sp),z:lerp(0.28,0.10,sp)};
-    shR={x:lerp(-0.65,-1.5,sp),z:lerp(-0.28,-0.10,sp)};
-    elL=lerp(-1.55,-0.15,sp); elR=lerp(-1.75,-0.15,sp);
-    lean=0.06+0.3*sp; crouch=0.12*(1-sp); headX=0.05+0.25*sp; twist=-0.12*sp;
-  } else if(f.state==='jump'||f.y>0.02){
-    hipL.x=-0.75; kneeL=1.15; hipR.x=0.35; kneeR=0.85;
-    shL={x:-1.5,z:0.7}; shR={x:-0.3,z:-0.8}; elL=-0.7; elR=-1.2; lean=0.12;
-  } else if(f.state==='hit'){
-    var hp2=Math.sin(Math.PI*clamp(f.stateT/0.30,0,1));
-    lean=0.06-0.42*hp2; headX=-0.35*hp2;
-    shL={x:-0.3,z:0.9*hp2+0.28}; shR={x:-0.2,z:-0.9*hp2-0.28};
-    elL=-0.6; elR=-0.6; crouch=0.05*hp2;
-  } else if(f.state==='ko'){
-    var kp=clamp(f.stateT/0.55,0,1), ke=1-Math.pow(1-kp,3);
-    lean=lerp(0.06,-0.05,ke);
-    shL={x:-0.4,z:1.25}; shR={x:-0.4,z:-1.25}; elL=-0.25; elR=-0.25;
-    hipL.x=-0.12; hipR.x=0.16; kneeL=0.18; kneeR=0.3; headX=-0.3;
-    if(kp>=1&&!f.landed){ f.landed=true; burst(f.x,0.15,0.3,0xcfd8ff,20,2.6); }
-  } else if(f.state==='win'){
-    var wc=(f.stateT%3.6)/3.6;
-    bodyY+=Math.abs(Math.sin(t*5.5))*0.05;
-    hipL.x=-0.15; hipR.x=0.15; kneeL=0.2; kneeR=0.2; lean=-0.04; headX=-0.1;
-    if(wc<0.67){            /* fingertips to the lips, then blow the kiss off an open palm */
-      var kiss=KISS[f.cfg.id], th=clamp((wc-0.36)/0.16,0,1); th=th*th*(3-2*th);
-      var kp6=kiss.lips.map(function(v,n){ return lerp(v,kiss.blow[n],th); });
-      shR={x:kp6[0],y:kp6[1],z:kp6[2]}; elR=kp6[3]; wristR=[kp6[4],kp6[5]];
-      shL={x:-0.2,z:0.25}; elL=-0.4; headX=0; lean=lerp(-0.02,0.05,th);
-    } else {                /* point at the camera, grinning */
-      shL={x:-1.55,z:0.18}; elL=-0.12; shR={x:-0.2,z:0.25}; elR=-0.5; headZ=0.08; lean=0.1;
-    }
-    sway=Math.sin(t*3)*0.05;
-  }
-  if(f.state!=='ko') f.landed=false;
-
-  var rate=f.state==='punch'||f.state==='kick'?26:15;
-  f.root.position.set(f.x,f.y,0);
-  f.face.setState(f.y>0.05&&f.state==='idle'?'idle':f.state); f.face.update(dt);
-  var targetRotY=f.facing>0?(Math.PI/2-0.38):(-Math.PI/2+0.38);
-  if(G.phase==='menu') targetRotY=f.facing>0?0.55:-0.55;
-  if(f.state==='win') targetRotY=f.facing>0?0.3:-0.3; /* winner plays to the camera */
-  f.wristR=wristR;
-  f.handPose=f.state==='win'&&(f.stateT%3.6)/3.6>=0.67?'point':'';
-  f.root.rotation.y=damp(f.root.rotation.y,targetRotY,10,dt);
-  f.body.position.y=damp(f.body.position.y,bodyY-crouch,rate,dt);
-  f.body.rotation.x=damp(f.body.rotation.x,lean,rate,dt);
-  f.head.rotation.x=damp(f.head.rotation.x,headX,rate,dt);
-  f.head.rotation.z=damp(f.head.rotation.z,headZ,rate,dt);
-  f.body.rotation.z=damp(f.body.rotation.z,sway,rate,dt);
-  f.body.rotation.y=damp(f.body.rotation.y,twist,rate,dt);
-  f.armL.shoulder.rotation.x=damp(f.armL.shoulder.rotation.x,shL.x,rate,dt);
-  f.armL.shoulder.rotation.z=damp(f.armL.shoulder.rotation.z,shL.z,rate,dt);
-  f.armR.shoulder.rotation.x=damp(f.armR.shoulder.rotation.x,shR.x,rate,dt);
-  f.armR.shoulder.rotation.y=damp(f.armR.shoulder.rotation.y,shR.y||0,rate,dt);
-  f.armR.shoulder.rotation.z=damp(f.armR.shoulder.rotation.z,shR.z,rate,dt);
-  f.armL.elbow.rotation.x=damp(f.armL.elbow.rotation.x,elL,rate,dt);
-  f.armR.elbow.rotation.x=damp(f.armR.elbow.rotation.x,elR,rate,dt);
-  f.legL.hip.rotation.x=damp(f.legL.hip.rotation.x,hipL.x,rate,dt);
-  f.legL.hip.rotation.z=damp(f.legL.hip.rotation.z,hipL.z,rate,dt);
-  f.legR.hip.rotation.x=damp(f.legR.hip.rotation.x,hipR.x,rate,dt);
-  f.legR.hip.rotation.z=damp(f.legR.hip.rotation.z,hipR.z,rate,dt);
-  f.legL.knee.rotation.x=damp(f.legL.knee.rotation.x,kneeL,rate,dt);
-  f.legR.knee.rotation.x=damp(f.legR.knee.rotation.x,kneeR,rate,dt);
-
-  f.post(f,dt);
+var animCtx={time:0,phase:'menu',phaseT:0,roundWinner:null};
+function poseFighter(f,dt){
+  animCtx.time=G.time; animCtx.phase=G.phase; animCtx.phaseT=G.phaseT; animCtx.roundWinner=G.roundWinner;
+  f.anim.update(f,dt,animCtx);
+  if(f.state==='ko'){
+    if(f.stateT>=0.55&&!f.landed){ f.landed=true; burst(f.x,0.15,0.3,0xcfd8ff,20,2.6); }
+  } else f.landed=false;
+  f.face.setState(f.state==='win'?f.emoteController.face:f.state); f.face.update(dt);
 
   /* Hit flash */
   for(var i=0;i<f.mats.length;i++){
@@ -840,6 +803,7 @@ function animate(){
       }
       updateFighter(G.left,inL,dt);
       updateFighter(G.right,inR,dt);
+      updateVictory(dt);
 
       /* Body separation */
       var dx=G.right.x-G.left.x, minGap=0.78+(G.left.cfg.width+G.right.cfg.width)*0.14;
@@ -878,8 +842,10 @@ function animate(){
     G.shake=Math.max(0,G.shake-rawDt*1.6);
     var shx=reducedMotion?0:(Math.random()-0.5)*G.shake*0.5;
     var shy=reducedMotion?0:(Math.random()-0.5)*G.shake*0.4;
-    camera.position.set(camX+shx,2.15+shy,dist);
-    camera.lookAt(camX*1.15,1.42,0);
+    camPos.set(camX,2.15,dist); camLook.set(camX*1.15,1.42,0);
+    victoryCamera(aspect,rawDt);
+    camera.position.set(camPos.x+shx,camPos.y+shy,camPos.z);
+    camera.lookAt(camLook);
     if(import.meta.env.DEV&&window.__cam){ camera.position.set.apply(camera.position,window.__cam.p); camera.lookAt.apply(camera,window.__cam.l); }
 
     renderer.render(scene,camera);
@@ -888,6 +854,6 @@ function animate(){
     errBox.textContent='Game error: '+(err&&err.message?err.message:err);
   }
 }
-if(import.meta.env.DEV) window.__game={THREE:THREE,renderer:renderer,scene:scene,camera:camera,susu:susu,yogi:yogi,G:G};
+if(import.meta.env.DEV) window.__game={THREE:THREE,renderer:renderer,scene:scene,camera:camera,susu:susu,yogi:yogi,G:G,victory:victory,emoteFx:emoteFx,EMOTES:EMOTES};
 animate();
 })();

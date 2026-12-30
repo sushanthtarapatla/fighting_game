@@ -105,6 +105,30 @@
   @media (max-width:640px){ #keyHints{ display:none; } .cluster.actions{grid-template-columns:repeat(2,60px);}
     .cbtn{width:56px;height:56px;} #sysBtns{ bottom: calc(140px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px))); } }
 
+  /* ---------- Victory ---------- */
+  #victory { position:fixed; left:0; right:0; z-index:8; display:none; flex-direction:column; align-items:center; gap:10px; padding:44px 12px 0; pointer-events:none;
+             bottom:0; padding-bottom:calc(16px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));
+             background:linear-gradient(to top, rgba(12,6,14,.78), rgba(12,6,14,.45) 55%, rgba(12,6,14,0)); }
+  body.victory #victory { display:flex; animation:vicIn .6s .35s both cubic-bezier(.2,.9,.3,1.1); }
+  body.victory #controls, body.victory #keyHints, body.victory #sysBtns { display:none; }
+  @keyframes vicIn { from { opacity:0; transform:translateY(40px); } }
+  #victoryTitle { font-size:clamp(30px,6vw,52px); font-weight:900; font-style:italic; line-height:1; color:#ffd23e; text-shadow:0 3px 0 #b81f10,0 8px 24px rgba(0,0,0,.7); }
+  #victoryScore { font-size:13px; font-weight:800; letter-spacing:.14em; text-shadow:0 1px 6px #000; }
+  #emoteRow, #victoryNav { display:flex; gap:10px; justify-content:center; pointer-events:auto; }
+  .emoteBtn { position:relative; width:128px; min-height:74px; padding:9px 8px 8px; border-radius:14px; border:2px solid rgba(255,255,255,.32); background:rgba(28,14,20,.78); color:#fff;
+              cursor:pointer; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; transition:transform .16s, border-color .16s, background .16s, box-shadow .16s; }
+  .emoteBtn kbd { position:absolute; left:7px; top:6px; min-width:19px; padding:1px 4px; border-radius:5px; background:rgba(255,255,255,.16); font:800 12px/17px system-ui,sans-serif; }
+  .emoteBtn .eic { font-size:27px; line-height:1.1; transition:transform .16s; } .emoteBtn .enm { font-size:12.5px; font-weight:800; }
+  .emoteBtn:hover { transform:translateY(-3px); border-color:rgba(255,210,62,.8); } .emoteBtn:hover .eic { transform:scale(1.15) rotate(-6deg); }
+  .emoteBtn:active { transform:translateY(0) scale(.97); }
+  .emoteBtn.active { border-color:#ffd23e; background:rgba(150,38,22,.88); box-shadow:0 0 20px rgba(255,190,62,.5); } .emoteBtn.active kbd { background:#ffd23e; color:#2a1400; }
+  .emoteBtn:focus-visible, #victoryNav button:focus-visible { outline:3px solid #fff; outline-offset:2px; }
+  #victoryNav button { min-height:40px; padding:8px 22px; border-radius:20px; border:1px solid rgba(255,255,255,.45); background:rgba(16,12,20,.7); color:#fff; font-weight:900; font-size:13px; letter-spacing:.1em; cursor:pointer; }
+  #victoryNav #rematchBtn { border-color:transparent; color:#2a1400; background:linear-gradient(180deg,#ffe066,#ffb020 60%,#f07d00); }
+  @media (max-width:480px){ .emoteBtn { width:106px; } #emoteRow { gap:7px; } }
+  @media (max-height:480px){ #victory { gap:6px; padding-bottom:8px; } #victoryScore { display:none; } #victoryTitle { font-size:24px; } .emoteBtn { min-height:50px; } .emoteBtn .eic { font-size:19px; } #victoryNav button { min-height:32px; padding:4px 18px; } }
+  @media (prefers-reduced-motion:reduce){ body.victory #victory { animation:none; } }
+
   /* ---------- Menu ---------- */
   #menu { position:fixed; inset:0; z-index:10; display:flex; align-items:center; justify-content:center;
           padding:14px; background:radial-gradient(ellipse at center, rgba(10,6,30,.18) 0%, rgba(10,6,30,.55) 100%); }
@@ -180,6 +204,13 @@
 <div id="sysBtns">
   <button class="sysbtn" id="pauseBtn">PAUSE</button>
   <button class="sysbtn" id="soundBtn">SOUND ON</button>
+</div>
+
+<div id="victory" role="group" aria-label="Victory emotes">
+  <div id="victoryTitle"></div>
+  <div id="victoryScore"></div>
+  <div id="emoteRow"></div>
+  <div id="victoryNav"><button id="rematchBtn">REMATCH</button><button id="menuBtn">MENU</button></div>
 </div>
 
 <div id="menu">

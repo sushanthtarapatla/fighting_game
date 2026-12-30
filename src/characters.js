@@ -4,7 +4,7 @@
  * Heads (geometry, skin, normal/roughness maps, morph targets) are reconstructed offline from
  * the reference photo sheets and live in public/characters. Bodies are smooth skinned lofts
  * sharing one skeleton. Interface used by the game:
- *   { root, body, head, armL, armR, legL, legR, mats, face, post(f) }
+ *   { root, joints, dim, setHand, mats, face, height }; animation.js drives the joints
  */
 import * as THREE from 'three';
 
@@ -364,6 +364,19 @@ export function makeFighterModel(_three, cfg) {
   hg.setAttribute('position', new THREE.BufferAttribute(f32(nV * 3), 3)); hg.setAttribute('uv', new THREE.BufferAttribute(f32(nV * 2), 2));
   hg.setIndex(new THREE.BufferAttribute(new Uint16Array(H.buf, off, nI), 1)); off += nI * 2;
   hg.morphAttributes.position = meta.morphs.map((n) => { const a = new THREE.BufferAttribute(f32(nV * 3), 3); a.name = n; return a; });
+  { // three more expressions on the same mesh: one-eyed blink, smile and pucker
+    const P = hg.attributes.position, bl = hg.morphAttributes.position[meta.morphs.indexOf('blink')], mo = meta.mouth, add = {};
+    ['wink', 'smile', 'pucker'].forEach((n) => { const a = new THREE.BufferAttribute(new Float32Array(nV * 3), 3); a.name = n; hg.morphAttributes.position.push(a); add[n] = a; });
+    for (let i = 0; i < nV; i++) {
+      const x = P.getX(i), y = P.getY(i), z = P.getZ(i), k = sstep(0.008, -0.008, x);
+      add.wink.setXYZ(i, bl.getX(i) * k, bl.getY(i) * k, bl.getZ(i) * k);
+      if (z < 0.04) continue;
+      const dx = x - mo.p[0], dy = y - mo.p[1], s = Math.sign(dx), cx = Math.abs(dx) - mo.w, g = Math.exp(-(cx * cx) / 0.00042 - (dy * dy) / 0.00042), ch = Math.exp(-((Math.abs(dx) - mo.w * 1.35) ** 2) / 0.0006 - ((dy - 0.034) ** 2) / 0.0006);
+      add.smile.setXYZ(i, s * 0.0085 * g, 0.0105 * g + 0.004 * ch, -0.004 * g + 0.005 * ch);
+      const p = Math.exp(-(dx * dx) / 0.0019 - (dy * dy) / 0.00055);
+      add.pucker.setXYZ(i, -dx * 0.5 * p, -dy * 0.12 * p, 0.0125 * Math.exp(-(dx * dx) / 0.0005 - (dy * dy) / 0.0004));
+    }
+  }
   hg.morphTargetsRelative = true; hg.computeVertexNormals();
   { // weld the shading seam at the back of the head
     const N = hg.attributes.normal, C = 177;
@@ -432,8 +445,8 @@ export function makeFighterModel(_three, cfg) {
     for (let i = 0; i < p.count; i++) { const x = p.getX(i), v = p.getY(i) + 0.5; p.setXYZ(i, mo.p[0] + x * mo.w * 0.96, y0 + (y1 - y0) * (flip ? 1 - v : v), mo.p[2] - dz - depth * x * x * 0.95); }
     g.computeVertexNormals(); const m = solid(g, teethM, parent); m.castShadow = false; return m;
   };
-  row(mo.p[1] - mo.h * 0.24, mo.p[1] + mo.h * 0.95, 0.0055, hd, false);
-  row(mo.p[1] - mo.h * 1.1, mo.p[1] - mo.h * 0.33, 0.009, jaw, true);
+  const upperTeeth = row(mo.p[1] - mo.h * 0.24, mo.p[1] + mo.h * 0.95, 0.0055, hd, false);
+  const lowerTeeth = row(mo.p[1] - mo.h * 1.1, mo.p[1] - mo.h * 0.33, 0.009, jaw, true);
   const tongue = solid(new THREE.SphereGeometry(1, 18, 12), M({ color: 0x9a4a45, roughness: 0.45 }), jaw, mo.p[0], mo.p[1] - mo.h * 1.25, mo.p[2] - 0.028); tongue.scale.set(mo.w * 0.62, 0.007, 0.02); tongue.castShadow = false;
 
   /* ===== Expressions: blends of the photo-fitted morph targets ===== */
@@ -442,16 +455,20 @@ export function makeFighterModel(_three, cfg) {
       idle: { close: 0.15, blink: 0.1 }, walk: { close: 0.45, angry: 0.15, blink: 0.1 }, jump: { open: 0.35, browUp: 0.5 },
       punch: { open: 0.35, angry: 1, squint: 0.6, frown: 0.4 }, kick: { open: 0.5, angry: 1, squint: 0.5, frown: 0.4 }, special: { open: 1, angry: 1.15, squint: 0.3 },
       block: { close: 1, angry: 0.9, frown: 0.8, squint: 0.5 }, hit: { open: 0.6, blink: 0.9, browUp: 0.5, frown: 0.9 }, ko: { open: 0.35, blink: 1, frown: 0.6 }, win: { open: 0.5, squint: 1, browUp: 0.5 },
+      smile: { smile: 0.9, squint: 0.45, open: 0.12, blink: 0.05 }, kiss: { pucker: 1, wink: 1, browUp: 0.35, close: 1.1 }, laugh: { open: 0.95, smile: 1, squint: 0.35, blink: 0.4, browUp: 1 },
+      flex: { close: 0.7, angry: 0.75, squint: 0.4, smile: 0.35 }, cheer: { open: 0.9, smile: 0.8, squint: 0.5, browUp: 0.4 },
     };
-    const keys = meta.morphs, cur = Object.fromEntries(keys.map((k) => [k, 0]));
+    const keys = meta.morphs.concat('wink', 'smile', 'pucker'), cur = Object.fromEntries(keys.map((k) => [k, 0]));
     let state = 'idle', blinkT = 0, next = 1.5 + Math.random() * 3, gaze = 0, gt = 0, gx = 0;
     return {
       setState(s) { state = E[s] ? s : 'idle'; },
-      get state() { return state; },
+      get state() { return state; }, weights: cur,
       update(dt) {
         const tg = E[state], k = 1 - Math.exp(-(state === 'hit' ? 30 : 14) * dt);
         keys.forEach((n) => { cur[n] += ((tg[n] || 0) - cur[n]) * k; mw[mi[n]] = cur[n]; });
         if ((next -= dt) <= 0) { blinkT = 0.16; next = 2 + Math.random() * 3.5; }
+        if (cur.wink > 0.02) mw[mi.wink] = Math.max(0, cur.wink * (1 - cur.blink));
+        upperTeeth.scale.x = lowerTeeth.scale.x = 1 - 0.45 * cur.pucker; upperTeeth.position.z = lowerTeeth.position.z = -0.014 * cur.pucker;
         if (blinkT > 0) { blinkT -= dt; mw[mi.blink] = Math.max(cur.blink, Math.sin(Math.PI * Math.max(0, Math.min(1, 1 - blinkT / 0.16)))); }
         if ((gt -= dt) <= 0) { gt = 0.8 + Math.random() * 2; gaze = state === 'idle' ? (Math.random() - 0.5) * 0.22 : 0; }
         gx += (gaze - gx) * (1 - Math.exp(-25 * dt));
@@ -461,40 +478,29 @@ export function makeFighterModel(_three, cfg) {
     };
   })();
 
-  /* The game animates these leg proxies; post() turns them into grounded legs with 2-bone IK. */
-  const proxy = () => ({ hip: new THREE.Object3D(), knee: new THREE.Object3D() });
-  const legL = proxy(), legR = proxy();
-  let fall = 0;
-  function post(f, dt) {
-    const ko = f.state === 'ko', air = f.y > 0.02;
-    fall += ((ko ? 1 : 0) - fall) * (1 - Math.exp(-(ko ? 9 : 14) * dt));
-    rig.rotation.x = -1.5 * fall; rig.position.y = 0.13 * fall; rig.position.z = 0;
-    const plant = !air && !ko, by = body.position.y;
-    [[legL, 'L'], [legR, 'R']].forEach(([p, n]) => {
-      let h = p.hip.rotation.x, k = Math.max(0.02, p.knee.rotation.x);
-      const hip = bones[B['hip' + n]], dz = -Math.sin(h) * THIGH - Math.sin(h + k) * SHIN; let dy = Math.cos(h) * THIGH + Math.cos(h + k) * SHIN;
-      const need = by - ANKLE, lifted = f.state === 'kick' && n === 'L' || f.state === 'walk' && k > 0.3;
-      if (plant && (!lifted || dy > need)) {
-        dy = need; const d = Math.min(THIGH + SHIN - 0.002, Math.hypot(dz, dy)), phi = Math.atan2(-dz, dy), c = (a) => Math.acos(Math.max(-1, Math.min(1, a)));
-        k = Math.PI - c((THIGH * THIGH + SHIN * SHIN - d * d) / (2 * THIGH * SHIN)); h = phi - c((THIGH * THIGH + d * d - SHIN * SHIN) / (2 * THIGH * d));
-      }
-      hip.position.y = by; hip.rotation.set(h, 0, p.hip.rotation.z * 0.6); bones[B['kn' + n]].rotation.x = k;
-      bones[B['an' + n]].rotation.x = plant && !lifted ? -(h + k) : ko ? 0.25 : 0.3 - Math.max(0, h + k) * 0.5;
-    });
-    const open = { win: 0.12, hit: 0.35, ko: 0.3, special: 0.08 };
-    ['L', 'R'].forEach((n) => {
-      const q = hands[n]; q.target = open[f.state] == null ? 1 : open[f.state]; q.curl += (q.target - q.curl) * (1 - Math.exp(-14 * dt));
-      const c0 = q.curl, pt = f.handPose === 'point' && n === 'L'; q.point = (q.point || 0) + ((pt ? 1 : 0) - (q.point || 0)) * (1 - Math.exp(-14 * dt));
-      const c = c0 + (1 - c0) * q.point; q.fingers.forEach(([a, b, d], i) => { const c = i === 0 ? c0 * (1 - q.point) : c0 + (1 - c0) * q.point; a.rotation.x = 1.42 * c + 0.04 + i * 0.02; b.rotation.x = 1.75 * c + 0.05; d.rotation.x = 1.15 * c + 0.04; });
-      const [a, b, d] = q.thumb; a.rotation.set(0.95 * c + 0.15, 0, -q.s * 0.75 * (1 - c)); b.rotation.set(0.25 * c, 0, q.s * 0.95 * c); d.rotation.set(0.2 * c, 0, q.s * 0.65 * c);
-      const cl = (v) => Math.max(0, Math.min(1, v)), sh = bones[B['sh' + n]].rotation.x, el = bones[B['el' + n]].rotation.x, up = cl(-sh / 1.2), flex = cl((-el - 0.2) / 1.2);
-      const ov = n === 'R' && f.wristR; if (ov) q.ovPose = ov; q.ov = (q.ov || 0) + ((ov ? 1 : 0) - (q.ov || 0)) * (1 - Math.exp(-12 * dt));
-      const wx = -0.1, wy = q.s * ((1 - up) * 1.2 + up * flex * 2.0), o = q.ovPose || [wx, wy];
-      q.wrist.rotation.set(wx + (o[0] - wx) * q.ov, wy + (o[1] - wy) * q.ov, 0); // palms in at rest and in guard, palm down on a straight punch
-    });
+  /* Fingers: curl 1 is a fist, 0 an open hand; point 1 keeps the index finger out */
+  function setHand(n, c0, point) {
+    const q = hands[n], c = c0 + (1 - c0) * point;
+    for (let i = 0; i < 4; i++) { const [a, b, d] = q.fingers[i], k = i === 0 ? c0 * (1 - point) : c; a.rotation.x = 1.42 * k + 0.04 + i * 0.02; b.rotation.x = 1.75 * k + 0.05; d.rotation.x = 1.15 * k + 0.04; }
+    const [a, b, d] = q.thumb; a.rotation.set(0.95 * c + 0.15, 0, -q.s * 0.75 * (1 - c)); b.rotation.set(0.25 * c, 0, q.s * 0.95 * c); d.rotation.set(0.2 * c, 0, q.s * 0.65 * c);
   }
-  post({ state: 'idle', y: 0 }, 1);
+  setHand('L', 1, 0); setHand('R', 1, 0);
+
+  /* What animation.js needs to know about this skeleton */
+  const joints = { rig, body, head };
+  ['L', 'R'].forEach((n) => { joints['shoulder' + n] = bones[B['sh' + n]]; joints['elbow' + n] = bones[B['el' + n]]; joints['wrist' + n] = bones[B['wr' + n]]; joints['hip' + n] = bones[B['hip' + n]]; joints['knee' + n] = bones[B['kn' + n]]; joints['ankle' + n] = bones[B['an' + n]]; });
+  const size = [0, 0, 0];
+  const dim = {
+    hip: HIP, thigh: THIGH, shin: SHIN, ankle: ANKLE, hipX: D.hipX, shoulderX: D.shoulderX, shoulderY: D.shoulderY, upper: D.upper, fore: D.fore,
+    lips: [D.headY + meta.mouth.p[1] * D.headScale - D.shoulderY, meta.mouth.p[2] * D.headScale], // above the shoulders, in front of the spine
+    belly: frontAt(D.shoulderY - 0.24),
+    bodyRadius(y) { // half width, front and back depth of the torso at a height above the hips
+      const T = D.torso; if (y >= T[0][0]) { size[0] = size[1] = size[2] = 0; return size; }
+      let i = 1; while (i < T.length - 1 && T[i][0] > y) i++;
+      const a = T[i - 1], b = T[i], k = Math.max(0, Math.min(1, (a[0] - y) / (a[0] - b[0]))); for (let c = 0; c < 3; c++) size[c] = a[c + 1] + (b[c + 1] - a[c + 1]) * k; return size;
+    },
+  };
 
   root.scale.setScalar(1.2);
-  return { root, body, head, armL: { shoulder: bones[B.shL], elbow: bones[B.elL] }, armR: { shoulder: bones[B.shR], elbow: bones[B.elR] }, legL, legR, mats, face, post, height: (HIP + D.headY + meta.top * D.headScale) * 1.2 };
+  return { root, joints, dim, setHand, mats, face, height: (HIP + D.headY + meta.top * D.headScale) * 1.2 };
 }

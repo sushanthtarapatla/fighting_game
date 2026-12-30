@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { makeFighterModel } from './characters.js';
 import { OUTFITS } from './outfits.js';
+import { createAnimator } from './animation.js';
 
 const q = new URLSearchParams(location.search), id = q.get('id') || 'susu', state = q.get('face') || 'idle', only = q.get('only');
 const W = 1600, H = 900, r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
@@ -13,8 +14,8 @@ const key = new THREE.DirectionalLight(0xfff3e4, 2.3), rim = new THREE.Direction
 key.castShadow = true; key.shadow.mapSize.set(2048, 2048); key.shadow.bias = -0.0004; key.shadow.normalBias = 0.01; Object.assign(key.shadow.camera, { left: -2, right: 2, top: 3, bottom: -1 });
 key.position.set(2, 4, 5); rim.position.set(-3, 3, -4);
 const m = makeFighterModel(THREE, Object.assign({ id }, OUTFITS[id])); scene.add(m.root);
-m.armL.shoulder.rotation.set(0.04, 0, -0.17); m.armR.shoulder.rotation.set(0.04, 0, 0.17); m.armL.elbow.rotation.x = m.armR.elbow.rotation.x = -0.18;
-m.face.setState(state); for (let i = 0; i < 30; i++) { m.face.update(0.02); m.post({ state: 'win', y: 0 }, 0.1); }
+const anim = createAnimator(m), still = { x: 0, y: 0, vy: 0, facing: 1, phase: 0, state: 'win', stateT: 0 };
+m.face.setState(state); for (let i = 0; i < 30; i++) { m.face.update(0.02); anim.update(still, 0.05, { time: 0, phase: 'matchEnd' }); }
 const shot = (x, y, w, h, yaw, cy, dist, fov) => {
   const c = new THREE.PerspectiveCamera(fov, w / h, 0.05, 50); c.position.set(0, cy + 0.02, dist); c.lookAt(0, cy, 0);
   m.root.rotation.y = yaw; r.setViewport(x, y, w, h); r.setScissor(x, y, w, h); r.setScissorTest(true); r.render(scene, c);
