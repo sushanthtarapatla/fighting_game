@@ -11,13 +11,22 @@
  * Everything received comes from another person's browser, so it is checked before use.
  */
 const PREFIX = 'q7x2vk9d-', LETTERS = 'BCDFGHJKLMNPQRSTVWXZ', CODE_LEN = 4;
-const PING_MS = 500, SILENCE_MS = 12000, CONNECT_MS = 15000;
+const PING_MS = 500, SILENCE_MS = 12000, CONNECT_MS = 20000;
 export const PROTOCOL = 1; // raise when the fight rules or messages change, so old and new versions never play each other
 export const TICK = 1 / 60;
 export const BITS = { left: 1, right: 2, block: 4, jump: 8, punch: 16, kick: 32, special: 64 };
 
 export const cleanCode = (s) => String(s || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, CODE_LEN);
 export const validCode = (s) => s.length === CODE_LEN && [...s].every((c) => LETTERS.includes(c));
+const STUN = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
+/* Relay servers from api/ice.mjs. Without them only direct connections work, which mobile networks often block */
+async function connectionConfig() {
+  try {
+    const r = await fetch('/api/ice', { signal: AbortSignal.timeout(6000) }), j = await r.json();
+    if (j.relay && Array.isArray(j.iceServers)) return { iceServers: [...STUN, ...j.iceServers] };
+  } catch { /* no relay here, e.g. on the local dev server */ }
+  return { iceServers: STUN };
+}
 function newCode() {
   const out = []; // rejection sampling keeps every letter equally likely
   while (out.length < CODE_LEN) { const b = crypto.getRandomValues(new Uint8Array(1))[0]; if (b < 240) out.push(LETTERS[b % 20]); }
@@ -28,14 +37,14 @@ function newCode() {
 export class Room {
   constructor(on) { this.on = on; this.peer = this.conn = null; this.isHost = false; this.open = this.closed = false; this.code = ''; this.rtt = 0; this.lastSeen = 0; this.timers = []; }
 
-  async load() { return (await import('peerjs')).Peer; } // only downloaded when a room is used
+  async load() { const [m, config] = await Promise.all([import('peerjs'), connectionConfig()]); this.config = config; return m.Peer; } // only downloaded when a room is used
 
   async host() {
     this.isHost = true;
     let Peer; try { Peer = await this.load(); } catch { return this.fail('Could not load the online part of the game. Check your connection and try again.'); }
     const attempt = (left) => {
       if (this.closed) return;
-      const code = newCode(), peer = this.peer = new Peer(PREFIX + code);
+      const code = newCode(), peer = this.peer = new Peer(PREFIX + code, { config: this.config });
       peer.on('open', () => { if (this.closed || this.code) return; this.code = code; this.on.code(code); });
       peer.on('connection', (c) => this.incoming(c));
       peer.on('disconnected', () => { if (!this.closed && !this.conn && this.code && !peer.destroyed) setTimeout(() => { if (!this.closed && !peer.destroyed && peer.disconnected) peer.reconnect(); }, 1500); });
@@ -52,7 +61,7 @@ export class Room {
     let Peer; try { Peer = await this.load(); } catch { return this.fail('Could not load the online part of the game. Check your connection and try again.'); }
     if (this.closed) return;
     this.code = code;
-    const peer = this.peer = new Peer();
+    const peer = this.peer = new Peer({ config: this.config });
     peer.on('open', () => { if (!this.closed && !this.conn) this.adopt(peer.connect(PREFIX + code, { serialization: 'json', reliable: false })); });
     peer.on('error', (e) => { if (!this.closed && !this.open) this.fail(e.type === 'peer-unavailable' ? 'No room found with code ' + code + '. Check the code with your friend.' : 'Could not reach the room. Check your internet connection and try again.'); });
     this.later(() => { if (!this.open) this.fail('Could not connect to your friend. One of your networks may be blocking direct connections; try another Wi-Fi or a phone hotspot.'); }, CONNECT_MS);
