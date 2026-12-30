@@ -6,7 +6,8 @@ import { createAnimator } from './animation.js';
 import { EMOTES, EmoteController, EmoteParticles } from './emotes.js';
 import { createFriendRoom } from './friendRoom.js';
 import { BITS } from './net.js';
-(function(){
+/* resolves once the first frame is on screen */
+export const ready=(function(){
 "use strict";
 var errBox = document.getElementById('errBox');
 window.addEventListener('error', function(e){
@@ -376,13 +377,24 @@ function showCombo(att){
   comboEl.innerHTML=att.combo+' HITS<small>'+att.name+' COMBO</small>';
   comboEl.className='show '+(att===G.left?'left':'right');
 }
-function spawnBlast(f){
+/* Shots are reused and share one light that never leaves the scene: adding a light makes
+   three.js rebuild every shader, which froze the first special of a match for seconds */
+var blastLight=new THREE.PointLight(0xffffff,0,7,1.8); scene.add(blastLight);
+var blastPool=[];
+function makeBlast(){
   var mesh=new THREE.Mesh(new THREE.SphereGeometry(0.24,20,16),
-    new THREE.MeshStandardMaterial({color:f.cfg.blast,emissive:f.cfg.blast,emissiveIntensity:2.2,roughness:0.3}));
-  mesh.position.set(f.x+f.facing*0.75,f.y+1.35,0.15); scene.add(mesh);
-  var spr=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex,color:f.cfg.blast,transparent:true,opacity:0.85,depthWrite:false}));
-  spr.scale.set(1.5,1.5,1); mesh.add(spr);
-  var light=new THREE.PointLight(f.cfg.blast,26,7,1.8); mesh.add(light);
+    new THREE.MeshStandardMaterial({emissiveIntensity:2.2,roughness:0.3}));
+  var spr=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex,transparent:true,opacity:0.85,depthWrite:false}));
+  spr.scale.set(1.5,1.5,1); mesh.add(spr); mesh.userData.glow=spr;
+  mesh.visible=false; scene.add(mesh); return mesh;
+}
+for(var bi=0;bi<3;bi++) blastPool.push(makeBlast());
+function removeBlast(p){ p.mesh.visible=false; blastPool.push(p.mesh); }
+function clearBlasts(){ projectiles.forEach(removeBlast); projectiles=[]; blastLight.intensity=0; }
+function spawnBlast(f){
+  var mesh=blastPool.pop()||makeBlast();
+  mesh.material.color.set(f.cfg.blast); mesh.material.emissive.set(f.cfg.blast); mesh.userData.glow.material.color.set(f.cfg.blast);
+  mesh.position.set(f.x+f.facing*0.75,f.y+1.35,0.15); mesh.rotation.z=0; mesh.visible=true;
   projectiles.push({mesh:mesh,owner:f,vx:f.facing*7.6,life:1.6});
   burst(mesh.position.x,mesh.position.y,0.3,f.cfg.blast,18,2.6);
 }
@@ -397,10 +409,13 @@ function updateProjectiles(dt){
     if(hit && G.phase==='fight'){
       sfx.blast(); applyDamage(p.owner,def,17*p.owner.cfg.dmgMul,true);
       burst(p.mesh.position.x,p.mesh.position.y,0.4,p.owner.cfg.blast,30,4.5);
-      scene.remove(p.mesh); projectiles.splice(i,1); continue;
+      removeBlast(p); projectiles.splice(i,1); continue;
     }
-    if(p.life<=0||Math.abs(p.mesh.position.x)>7.5){ scene.remove(p.mesh); projectiles.splice(i,1); }
+    if(p.life<=0||Math.abs(p.mesh.position.x)>7.5){ removeBlast(p); projectiles.splice(i,1); }
   }
+  var lit=projectiles[projectiles.length-1]; /* the light follows the newest shot */
+  blastLight.intensity=lit?26:0;
+  if(lit){ blastLight.color.set(lit.owner.cfg.blast); blastLight.position.copy(lit.mesh.position); }
 }
 
 /* ================= Round flow ================= */
@@ -427,7 +442,7 @@ function startMatch(){
   startRound();
 }
 function startRound(){
-  projectiles.forEach(function(p){ scene.remove(p.mesh); }); projectiles=[];
+  clearBlasts();
   susu.hp=susu.maxHp; yogi.hp=yogi.maxHp;
   placeFighters();
   G.timer=60; G.phase='intro'; G.phaseT=0; G.roundWinner=null;
@@ -872,7 +887,7 @@ var friendRoom=createFriendRoom({
   emote:function(id){ if(Object.prototype.hasOwnProperty.call(EMOTES,id)) playEmote(id,true); },
   quit:function(){
     hideVictory(); hideBanner(); selectMode('cpu'); G.phase='menu'; G.slowT=0; keys={}; $('pauseBtn').textContent='PAUSE';
-    projectiles.forEach(function(p){ scene.remove(p.mesh); }); projectiles=[]; comboEl.className='';
+    clearBlasts(); comboEl.className='';
     susu.hp=susu.maxHp; yogi.hp=yogi.maxHp; placeFighters(); updateHudLabels(); updateHud();
     $('menuTitle').innerHTML='SUSU <span class="vs">vs</span> YOGI'; $('menuSub').textContent='Two friends. One ring. Best of three rounds.'; $('fightBtn').textContent='FIGHT!';
   }
@@ -923,5 +938,6 @@ function animate(){
   }
 }
 if(import.meta.env.DEV) window.__game={THREE:THREE,renderer:renderer,scene:scene,camera:camera,susu:susu,yogi:yogi,G:G,victory:victory,emoteFx:emoteFx,EMOTES:EMOTES,friendRoom:friendRoom};
-animate();
+/* Prepare every shader first, in the background where the browser can, so nothing is built mid-fight */
+return renderer.compileAsync(scene,camera).catch(function(e){ console.warn('Shader warm-up skipped:',e); }).then(animate);
 })();

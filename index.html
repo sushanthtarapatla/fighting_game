@@ -176,6 +176,17 @@
   #errBox { position:fixed; z-index:50; left:12px; right:12px; top:12px; display:none;
             background:#7f1d1d; color:#fff; padding:12px 14px; border-radius:10px; font-size:13px; }
 </style>
+<!-- character files start downloading now instead of after the game code has arrived -->
+<link rel="preload" as="fetch" crossorigin href="/src/assets/characters/susu_head.bin">
+<link rel="preload" as="fetch" crossorigin href="/src/assets/characters/susu_head.json">
+<link rel="preload" as="image" crossorigin href="/src/assets/characters/susu_head.webp">
+<link rel="preload" as="image" crossorigin href="/src/assets/characters/susu_head_n.jpg">
+<link rel="preload" as="image" crossorigin href="/src/assets/characters/susu_head_orm.jpg">
+<link rel="preload" as="fetch" crossorigin href="/src/assets/characters/yogi_head.bin">
+<link rel="preload" as="fetch" crossorigin href="/src/assets/characters/yogi_head.json">
+<link rel="preload" as="image" crossorigin href="/src/assets/characters/yogi_head.webp">
+<link rel="preload" as="image" crossorigin href="/src/assets/characters/yogi_head_n.jpg">
+<link rel="preload" as="image" crossorigin href="/src/assets/characters/yogi_head_orm.jpg">
 </head>
 <body>
 <div id="scene" aria-label="3D fighting arena: Susu versus Yogi"></div>
@@ -297,7 +308,8 @@
 
 <script type="module">
   const btn = document.getElementById('fightBtn');
-  import('/src/main.js').then(() => {
+  addEventListener('game-progress', (e) => { if (btn.disabled) btn.textContent = e.detail < 1 ? 'LOADING ' + Math.round(e.detail * 100) + '%' : 'GETTING READY…'; });
+  import('/src/main.js').then((game) => game.ready).then(() => {
     btn.textContent = 'FIGHT!'; btn.disabled = false;
   }).catch((err) => {
     console.error(err);

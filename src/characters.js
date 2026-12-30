@@ -2,16 +2,21 @@
  * Semi-realistic fighters for SUSU and YOGI.
  *
  * Heads (geometry, skin, normal/roughness maps, morph targets) are reconstructed offline from
- * the reference photo sheets and live in public/characters. Bodies are smooth skinned lofts
+ * the reference photo sheets and live in src/assets/characters. Bodies are smooth skinned lofts
  * sharing one skeleton. Interface used by the game:
  *   { root, joints, dim, setHand, mats, face, height }; animation.js drives the joints
  */
 import * as THREE from 'three';
 
-const BASE = import.meta.env.BASE_URL + 'characters/';
+/* file name -> hashed URL, so browsers can keep the files forever; index.html preloads them */
+const FILES = import.meta.glob('./assets/characters/*', { eager: true, query: '?url', import: 'default' });
+const url = (name) => FILES['./assets/characters/' + name];
+const TOTAL = Object.keys(FILES).length;
+let loaded = 0;
+const arrived = (x) => { window.dispatchEvent(new CustomEvent('game-progress', { detail: ++loaded / TOTAL })); return x; };
 
 async function get(name) {
-  const r = await fetch(BASE + name);
+  const r = await fetch(url(name));
   if (!r.ok) throw new Error(name + ': HTTP ' + r.status);
   return r;
 }
@@ -19,14 +24,14 @@ async function get(name) {
 async function loadHead(id) {
   const tl = new THREE.TextureLoader();
   const tex = async (n, srgb) => {
-    const t = await tl.loadAsync(BASE + id + n);
+    const t = await tl.loadAsync(url(id + n)); arrived();
     if (srgb) t.colorSpace = THREE.SRGBColorSpace;
     t.anisotropy = 8;
     return t;
   };
   const [meta, buf, map, nrm, orm, earL, earR] = await Promise.all([
-    get(id + '_head.json').then((r) => r.json()),
-    get(id + '_head.bin').then((r) => r.arrayBuffer()),
+    get(id + '_head.json').then((r) => r.json()).then(arrived),
+    get(id + '_head.bin').then((r) => r.arrayBuffer()).then(arrived),
     tex('_head.webp', true), tex('_head_n.jpg'), tex('_head_orm.jpg'), tex('_earL.webp', true), tex('_earR.webp', true),
   ]);
   return { meta, buf, map, nrm, orm, earL, earR };
@@ -64,9 +69,10 @@ function normalMap(c, strength) {
   const w = c.width, h = c.height, src = c.getContext('2d').getImageData(0, 0, w, h).data;
   const [o, g] = canvas(w, h), out = g.createImageData(w, h), d = out.data;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const at = (a, b) => src[(((b + h) % h) * w + ((a + w) % w)) * 4];
-    const nx = (at(x - 1, y) - at(x + 1, y)) * strength, ny = (at(x, y + 1) - at(x, y - 1)) * strength;
-    const l = Math.hypot(nx, ny, 255), i = (y * w + x) * 4;
+    const row = y * w, i = (row + x) * 4;
+    const nx = (src[(row + (x ? x - 1 : w - 1)) * 4] - src[(row + (x + 1 < w ? x + 1 : 0)) * 4]) * strength;
+    const ny = (src[((y + 1 < h ? row + w : 0) + x) * 4] - src[((y ? row - w : (h - 1) * w) + x) * 4]) * strength;
+    const l = Math.sqrt(nx * nx + ny * ny + 65025);
     d[i] = 127.5 + (nx / l) * 127.5; d[i + 1] = 127.5 + (ny / l) * 127.5; d[i + 2] = 127.5 + (255 / l) * 127.5; d[i + 3] = 255;
   }
   g.putImageData(out, 0, 0);
@@ -84,8 +90,10 @@ function cloth(W, H, color, seed, folds, paint) {
   folds.forEach(([x, y, len, ang, wid, amp]) => {
     const dx = Math.cos(ang) * len * 0.5 * H, dy = Math.sin(ang) * len * 0.5 * H, bend = (r() - 0.5) * 0.35 * len * H;
     const line = (ctx, off, style, lw, blur) => {
-      ctx.save(); ctx.filter = 'blur(' + blur + 'px)'; ctx.strokeStyle = style; ctx.lineWidth = lw; ctx.lineCap = 'round';
       const nx = -Math.sin(ang) * off, ny = Math.cos(ang) * off;
+      /* blur only the area around the fold: a full-canvas blur per line took seconds */
+      const cx = x * W + nx, cy = y * H + ny, m = lw + blur * 3 + Math.abs(bend) + 2, ex = Math.abs(dx) + m, ey = Math.abs(dy) + m;
+      ctx.save(); ctx.beginPath(); ctx.rect(cx - ex, cy - ey, ex * 2, ey * 2); ctx.clip(); ctx.filter = 'blur(' + blur + 'px)'; ctx.strokeStyle = style; ctx.lineWidth = lw; ctx.lineCap = 'round';
       ctx.beginPath(); ctx.moveTo(x * W - dx + nx, y * H - dy + ny);
       ctx.quadraticCurveTo(x * W + nx - Math.sin(ang) * bend, y * H + ny + Math.cos(ang) * bend, x * W + dx + nx, y * H + dy + ny);
       ctx.stroke(); ctx.restore();
