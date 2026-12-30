@@ -130,10 +130,10 @@
   @media (prefers-reduced-motion:reduce){ body.victory #victory { animation:none; } }
 
   /* ---------- Menu ---------- */
-  #menu { position:fixed; inset:0; z-index:10; display:flex; align-items:center; justify-content:center;
+  #menu, #room { position:fixed; inset:0; z-index:10; display:flex; align-items:center; justify-content:center;
           padding:14px; background:radial-gradient(ellipse at center, rgba(10,6,30,.18) 0%, rgba(10,6,30,.55) 100%); }
-  #menu.hidden { display:none; }
-  #panel { width:min(540px,100%); max-height:calc(100dvh - 28px); overflow-y:auto; text-align:center;
+  #menu.hidden, #room.hidden { display:none; }
+  #panel, #roomPanel { width:min(540px,100%); max-height:calc(100dvh - 28px); overflow-y:auto; text-align:center;
            background:rgba(14,10,38,.82); border:2px solid rgba(255,210,62,.65); border-radius:18px;
            padding:20px 20px 16px; backdrop-filter:blur(8px); box-shadow:0 18px 60px rgba(0,0,0,.6); }
   #menuTitle { margin:0; font-size:clamp(34px,8.5vw,54px); font-weight:900; font-style:italic; line-height:1.02;
@@ -147,6 +147,7 @@
   .pick .pname { display:block; font-size:21px; font-weight:900; font-style:italic; letter-spacing:.04em; }
   .pick .pdesc { display:block; font-size:11.5px; font-weight:600; color:rgba(255,255,255,.78); margin-top:2px; line-height:1.35; }
   .pick.sel { border-color:#ffd23e; background:rgba(255,210,62,.16); box-shadow:0 0 16px rgba(255,210,62,.35); }
+  .pick:disabled { cursor:default; } .pick.mode:disabled { opacity:.5; }
   .pick.mode { min-height:48px; } .pick.mode .pname{ font-size:16px; }
   #fightBtn { margin-top:16px; width:100%; min-height:58px; border:none; border-radius:14px; cursor:pointer;
               font-size:26px; font-weight:900; font-style:italic; letter-spacing:.14em; color:#2a1400;
@@ -154,6 +155,22 @@
               box-shadow:0 6px 0 #9a4d00, 0 14px 30px rgba(0,0,0,.5); }
   #fightBtn:disabled { opacity:.6; cursor:progress; }
   #fightBtn:active { transform:translateY(4px); box-shadow:0 2px 0 #9a4d00; }
+  #roomPanel h2 { margin:2px 0 4px; font-size:34px; font-weight:900; font-style:italic; text-shadow:0 3px 0 #b81f10; }
+  #roomPanel p { margin:6px 0; font-size:14px; line-height:1.5; font-weight:600; color:rgba(255,255,255,.88); }
+  #roomMsg { min-height:42px; color:#ffd23e !important; }
+  .bigBtn { width:100%; min-height:54px; border:none; border-radius:14px; cursor:pointer; font-size:21px; font-weight:900; font-style:italic; letter-spacing:.08em; color:#2a1400; background:linear-gradient(180deg,#ffe066,#ffb020 55%,#f07d00); }
+  .bigBtn:disabled, #rematchBtn:disabled { opacity:.55; cursor:progress; }
+  .roomRow { display:flex; gap:10px; margin:12px 0; } .roomRow input { flex:1; min-width:0; border-radius:12px; border:2px solid rgba(255,255,255,.35); background:rgba(0,0,0,.35); color:#fff; padding:10px 12px; }
+  #roomCode { font-size:26px; font-weight:900; letter-spacing:.35em; text-align:center; text-transform:uppercase; } #roomCode::placeholder { color:rgba(255,255,255,.3); }
+  #roomLink { font-size:13px; } .roomRow .bigBtn { width:auto; padding:0 22px; font-size:16px; } .roomRow .pick .who { font-size:12px; font-weight:800; color:rgba(255,255,255,.75); } .roomRow .pick.sel .who { color:#ffd23e; }
+  .orLine { margin:14px 0 0 !important; font-size:12px !important; letter-spacing:.2em; color:rgba(255,255,255,.6) !important; }
+  #roomBig { font-size:66px; font-weight:900; letter-spacing:.22em; margin:4px 0 4px .22em; line-height:1.1; color:#ffd23e; text-shadow:0 4px 0 #b81f10; user-select:all; }
+  #roomBack { margin-top:6px; background:none; border:none; color:rgba(255,255,255,.8); font-size:14px; font-weight:800; padding:10px 18px; cursor:pointer; text-decoration:underline; }
+  #roomPanel button:focus-visible, #roomPanel input:focus-visible { outline:3px solid #fff; outline-offset:2px; }
+  #netMsg { width:max-content; max-width:88vw; text-align:center; position:fixed; z-index:9; left:50%; top:26%; transform:translateX(-50%); display:none; padding:9px 20px; border-radius:20px; background:rgba(12,8,24,.85); border:1px solid rgba(255,210,62,.6); font-weight:800; font-size:14px; }
+  #netMsg.show { display:block; }
+  #victoryNote { min-height:16px; font-size:13px; font-weight:800; color:#ffd23e; text-shadow:0 1px 6px #000; } #victoryNote:empty { display:none; }
+  .emoteBtn:disabled { pointer-events:none; opacity:.55; } .emoteBtn.active:disabled { opacity:1; }
   #howTo { margin:13px 0 2px; font-size:12px; line-height:1.65; color:rgba(255,255,255,.8); font-weight:600; }
   #howTo b { color:#ffd23e; }
   #errBox { position:fixed; z-index:50; left:12px; right:12px; top:12px; display:none;
@@ -210,6 +227,7 @@
   <div id="victoryTitle"></div>
   <div id="victoryScore"></div>
   <div id="emoteRow"></div>
+  <div id="victoryNote" role="status"></div>
   <div id="victoryNav"><button id="rematchBtn">REMATCH</button><button id="menuBtn">MENU</button></div>
 </div>
 
@@ -237,13 +255,43 @@
       <button class="pick mode" id="modePractice"><span class="pname">PRACTICE</span></button>
     </div>
 
-    <div class="pickRow" style="margin-top:10px;opacity:.5"><button class="pick mode" disabled title="Phase 2"><span class="pname">ONLINE</span><span class="pdesc">coming soon</span></button><button class="pick mode" disabled title="Phase 2"><span class="pname">FRIEND ROOM</span><span class="pdesc">coming soon</span></button><button class="pick mode" disabled title="Phase 2"><span class="pname">TV MODE</span><span class="pdesc">coming soon</span></button></div>
+    <div class="pickRow" style="margin-top:10px"><button class="pick mode" id="modeFriend" disabled><span class="pname">FRIEND ROOM</span><span class="pdesc">play online with a code</span></button><button class="pick mode" disabled title="Phase 2"><span class="pname">ONLINE</span><span class="pdesc">coming soon</span></button><button class="pick mode" disabled title="Phase 2"><span class="pname">TV MODE</span><span class="pdesc">coming soon</span></button></div>
     <button id="fightBtn" disabled>LOADING…</button>
     <p id="howTo">
       <b>Touch:</b> buttons on screen &nbsp; <b>Keys:</b> A/D move, W jump, S block, J punch, K kick, L special<br>
       Fill the purple meter to unleash a <b>special blast</b>. First to win 2 rounds takes it.<br>
       <span id="p2Hint" style="display:none">Player 2 (Yogi): arrow keys move / jump / block, <b>,</b> punch <b>.</b> kick <b>/</b> special</span>
     </p>
+  </div>
+</div>
+
+<div id="netMsg" role="status">Waiting for your friend… (both games must stay on screen)</div>
+
+<div id="room" class="hidden" role="dialog" aria-label="Friend room">
+  <div id="roomPanel">
+    <h2>FRIEND ROOM</h2>
+    <div id="room-home">
+      <p>Create a room and send your friend the code, or type the code they sent you.</p>
+      <button class="bigBtn" id="roomCreate">CREATE ROOM</button>
+      <p class="orLine">OR JOIN ONE</p>
+      <div class="roomRow"><input id="roomCode" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="CODE" aria-label="Room code"><button class="bigBtn" id="roomJoin">JOIN</button></div>
+    </div>
+    <div id="room-wait" hidden>
+      <p>Send this code or the link to your friend. Keep this page open.</p>
+      <div id="roomBig"></div>
+      <div class="roomRow"><input id="roomLink" readonly aria-label="Invite link"><button class="bigBtn" id="roomCopy">COPY LINK</button></div>
+      <p id="roomLocal" hidden>This link only opens on this computer. To play from two places, put the game online first.</p>
+      <p>Waiting for your friend to join…</p>
+    </div>
+    <div id="room-lobby" hidden>
+      <div class="roomRow">
+        <button class="pick" id="room-susu"><span class="pname" style="color:#7dd3fc">SUSU</span><span class="who"></span></button>
+        <button class="pick" id="room-yogi"><span class="pname" style="color:#fdba74">YOGI</span><span class="who"></span></button>
+      </div>
+      <button class="bigBtn" id="roomStart">START FIGHT</button>
+    </div>
+    <p id="roomMsg" role="status"></p>
+    <button id="roomBack">Back to menu</button>
   </div>
 </div>
 
